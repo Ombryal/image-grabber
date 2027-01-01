@@ -1,19 +1,16 @@
 {
   "name": "image-grabber",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "description": "Modular image extraction and downloading platform powered by Cloudflare Workers",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "vitest run",
-    "test:watch": "vitest",
     "check": "wrangler deploy --dry-run"
   },
   "dependencies": {},
   "devDependencies": {
-    "wrangler": "^4.0.0",
-    "vitest": "^3.0.0"
+    "wrangler": "^4.0.0"
   }
 }
