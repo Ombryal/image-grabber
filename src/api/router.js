@@ -36,15 +36,11 @@ function getTarget(request) {
   const target = requestUrl.searchParams.get("url");
 
   if (!target) {
-    throw new ValidationError(
-      "Missing URL parameter."
-    );
+    throw new ValidationError("Missing URL parameter.");
   }
 
   if (target.length > MAX_URL_LENGTH) {
-    throw new ValidationError(
-      "The supplied URL is too long."
-    );
+    throw new ValidationError("The supplied URL is too long.");
   }
 
   return target;
@@ -58,10 +54,7 @@ export async function handleRequest(request, env) {
     return methodNotAllowedResponse();
   }
 
-  if (
-    pathname !== "/api" &&
-    pathname !== "/img"
-  ) {
+  if (pathname !== "/api" && pathname !== "/img") {
     return notFoundResponse();
   }
 
@@ -91,7 +84,11 @@ export async function handleRequest(request, env) {
     }
 
     if (pathname === "/img") {
-      return await downloadImage(target);
+      const inline = url.searchParams.get("preview") === "1";
+
+      return await downloadImage(target, {
+        inline
+      });
     }
 
     return notFoundResponse();
