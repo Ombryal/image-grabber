@@ -14,7 +14,7 @@ function safeFilename(url, contentType) {
       filename = decodeURIComponent(segment);
     }
   } catch {
-    // Keep the fallback filename.
+    // Keep fallback filename.
   }
 
   filename = filename
@@ -26,14 +26,13 @@ function safeFilename(url, contentType) {
   }
 
   if (!/\.[a-z0-9]{2,5}$/i.test(filename)) {
-    const mime = (contentType || "").toLowerCase();
-
     const extension =
-      mime.includes("webp") ? "webp" :
-      mime.includes("png") ? "png" :
-      mime.includes("gif") ? "gif" :
-      mime.includes("svg") ? "svg" :
-      mime.includes("avif") ? "avif" :
+      contentType.includes("webp") ? "webp" :
+      contentType.includes("png") ? "png" :
+      contentType.includes("gif") ? "gif" :
+      contentType.includes("svg") ? "svg" :
+      contentType.includes("avif") ? "avif" :
+      contentType.includes("bmp") ? "bmp" :
       "jpg";
 
     filename += `.${extension}`;
@@ -42,9 +41,12 @@ function safeFilename(url, contentType) {
   return filename;
 }
 
-export async function downloadImage(target) {
+export async function downloadImage(target, options = {}) {
+  const { inline = false } = options;
+
   const { response, url } = await fetchRemote(target, {
-    accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+    accept:
+      "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
     timeout: 15000,
     maxRedirects: 5
   });
@@ -81,8 +83,11 @@ export async function downloadImage(target) {
     headers: {
       "content-type": contentType,
       "content-length": String(body.byteLength),
-      "content-disposition": `attachment; filename="${filename}"`,
-      "cache-control": "public, max-age=3600",
+      "content-disposition":
+        `${inline ? "inline" : "attachment"}; filename="${filename}"`,
+      "cache-control": inline
+        ? "public, max-age=1800"
+        : "public, max-age=3600",
       "x-content-type-options": "nosniff"
     }
   });
