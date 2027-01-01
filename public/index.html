@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <meta
+    name="description"
+    content="Extract, preview, filter and download images from websites."
+  >
+
+  <meta name="theme-color" content="#090b12">
+
+  <title>Image Grabber</title>
+
+  <link rel="stylesheet" href="/styles.css">
+
+  <script
+    defer
+    src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"
+  ></script>
+
+  <script defer src="/app.js"></script>
+</head>
+
+<body>
+  <div class="app-shell">
+
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-icon">IG</span>
+
+        <span>
+          <strong>Image Grabber</strong>
+          <small>Image extraction platform</small>
+        </span>
+      </a>
+
+      <div class="header-status">
+        <span class="status-dot"></span>
+        Ready
+      </div>
+    </header>
+
+    <main>
+
+      <section class="hero">
+        <div class="eyebrow">WEB IMAGE EXTRACTION</div>
+
+        <h1>Find images.<br><span>Download everything.</span></h1>
+
+        <p>
+          Extract images from websites, discover hidden image URLs,
+          preview results and download your selections.
+        </p>
+      </section>
+
+      <section class="scanner-panel">
+
+        <form id="scan-form">
+          <label for="page-url">Website URL</label>
+
+          <div class="url-input-row">
+            <input
+              id="page-url"
+              type="url"
+              placeholder="https://example.com"
+              autocomplete="url"
+              spellcheck="false"
+              required
+            >
+
+            <button id="scan-button" type="submit">
+              <span id="scan-button-text">Scan website</span>
+              <span id="scan-spinner" class="spinner hidden"></span>
+            </button>
+          </div>
+        </form>
+
+        <div class="scan-hint">
+          Supports direct image links, HTML pages, lazy-loaded images
+          and CSS image references.
+        </div>
+
+        <div id="error-message" class="error-message hidden"></div>
+
+      </section>
+
+      <section id="results-section" class="results-section hidden">
+
+        <div class="results-heading">
+          <div>
+            <div class="eyebrow">EXTRACTION RESULTS</div>
+            <h2>Found images</h2>
+          </div>
+
+          <div class="result-count">
+            <strong id="total-count">0</strong>
+            <span>images</span>
+          </div>
+        </div>
+
+        <div class="toolbar">
+
+          <div class="filter-group">
+            <label for="format-filter">Format</label>
+
+            <select id="format-filter">
+              <option value="all">All formats</option>
+              <option value="jpg">JPG</option>
+              <option value="png">PNG</option>
+              <option value="webp">WebP</option>
+              <option value="gif">GIF</option>
+              <option value="svg">SVG</option>
+              <option value="avif">AVIF</option>
+              <option value="bmp">BMP</option>
+            </select>
+          </div>
+
+          <div class="filter-group">
+            <label for="min-width">Minimum width</label>
+
+            <select id="min-width">
+              <option value="0">Any size</option>
+              <option value="200">200 px</option>
+              <option value="500">500 px</option>
+              <option value="800">800 px</option>
+              <option value="1200">1200 px</option>
+              <option value="1920">1920 px</option>
+            </select>
+          </div>
+
+          <div class="filter-group search-filter">
+            <label for="image-search">Search results</label>
+
+            <input
+              id="image-search"
+              type="search"
+              placeholder="Search image URLs..."
+            >
+          </div>
+
+        </div>
+
+        <div class="selection-toolbar">
+
+          <div class="selection-info">
+            <strong id="visible-count">0</strong>
+            <span>shown</span>
+            <span class="selection-divider">·</span>
+            <strong id="selected-count">0</strong>
+            <span>selected</span>
+          </div>
+
+          <div class="selection-actions">
+            <button id="select-all-button" class="secondary-button">
+              Select all shown
+            </button>
+
+            <button id="clear-selection-button" class="secondary-button">
+              Clear selection
+            </button>
+          </div>
+
+        </div>
+
+        <div id="image-grid" class="image-grid"></div>
+
+        <div id="empty-results" class="empty-results hidden">
+          <strong>No matching images</strong>
+          <p>Try changing your filters or search terms.</p>
+        </div>
+
+        <div class="download-footer">
+
+          <div>
+            <strong id="download-selection-count">0 selected</strong>
+            <small>Images ready for download</small>
+          </div>
+
+          <button id="download-button" disabled>
+            Download selected
+          </button>
+
+        </div>
+
+      </section>
+
+      <section id="welcome-section" class="welcome-section">
+        <div class="welcome-icon">↗</div>
+        <h2>Waiting for a website</h2>
+        <p>
+          Enter a URL above to begin extracting images.
+        </p>
+      </section>
+
+    </main>
+
+    <footer class="footer">
+      <span>Image Grabber</span>
+      <span>Built for image discovery and extraction.</span>
+    </footer>
+
+  </div>
+
+</body>
+</html>
