@@ -1,32 +1,68 @@
-import { extractTencent } from "./sites/tencent/index.js";
-import { extractGeneric } from "./generic/html.js";
+import { extractHtml } from "./generic/html.js";
+import { extractCss } from "./generic/css.js";
+import { extractScriptUrls } from "./generic/scripts.js";
 
-const extractors = [
-  {
-    name: "Tencent Comics",
-    matches: url =>
-      url.hostname === "m.ac.qq.com" ||
-      url.hostname === "ac.qq.com",
-    extract: extractTencent
-  }
-];
-
-export async function extractImages(context) {
-  const extractor = extractors.find(item =>
-    item.matches(context.url)
+/**
+ * Runs the generic extraction pipeline.
+ *
+ * @param {string} html
+ * @param {string} pageUrl
+ * @param {ImageCollector} collector
+ * @param {Function} fetchStylesheet
+ */
+export async function extractGeneric(
+  html,
+  pageUrl,
+  collector,
+  fetchStylesheet
+) {
+  const htmlResults = await extractHtml(
+    html,
+    pageUrl,
+    collector
   );
 
-  if (extractor) {
-    const result = await extractor.extract(context);
-
-    return {
-      ...result,
-      log: [
-        "Extractor: " + extractor.name,
-        ...(result.log || [])
-      ]
-    };
+  // Extract images from inline CSS.
+  for (const css of htmlResults.inlineCss) {
+    extractCss(css, pageUrl, collector);
   }
 
-  return extractGeneric(context);
+  // Extract image URLs hidden inside scripts.
+  for (const script of htmlResults.scripts) {
+    extractScriptUrls(script, pageUrl, collector);
+  }
+
+  // Fetch external stylesheets when a fetch function is supplied.
+  if (typeof fetchStylesheet === "function") {
+    const stylesheetLimit = 8;
+
+    const stylesheets = [
+      ...new Set(htmlResults.stylesheets)
+    ].slice(0, stylesheetLimit);
+
+    await Promise.all(
+      stylesheets.map(async stylesheetUrl => {
+        try {
+          const css = await fetchStylesheet(stylesheetUrl);
+
+          if (typeof css === "string" && css.length > 0) {
+            extractCss(css, stylesheetUrl, collector);
+          }
+        } catch (error) {
+          console.warn(
+            "Could not extract stylesheet:",
+            stylesheetUrl,
+            error?.message || error
+          );
+        }
+      })
+    );
+  }
+
+  return {
+    htmlImages: collector.size,
+    stylesheetCount: htmlResults.stylesheets.length,
+    inlineCssCount: htmlResults.inlineCss.length,
+    scriptCount: htmlResults.scripts.length
+  };
 }
