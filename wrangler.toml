@@ -1,3 +1,13 @@
 name = "image-grabber"
 main = "worker.js"
 compatibility_date = "2026-12-01"
+
+[[ratelimits]]
+name = "SCAN_LIMIT"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "IMG_LIMIT"
+namespace_id = "1002"
+simple = { limit = 600, period = 60 }
