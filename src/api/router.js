@@ -1,30 +1,53 @@
 import { scanPage } from "./scan.js";
 import { downloadImage } from "./download.js";
 
-function json(data, status = 200) {
-  return Response.json(data, {
-    status,
-    headers: {
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff"
-    }
-  });
-}
+import {
+  jsonResponse,
+  errorResponse,
+  notFoundResponse,
+  methodNotAllowedResponse
+} from "../utils/response.js";
+
+import {
+  ValidationError,
+  LimitError
+} from "../core/errors.js";
+
+const MAX_URL_LENGTH = 4000;
 
 async function applyRateLimit(limiter, request) {
-  if (!limiter) return true;
+  if (!limiter) {
+    return true;
+  }
 
   const ip =
-    request.headers.get("cf-connecting-ip") || "unknown";
+    request.headers.get("cf-connecting-ip") ||
+    "unknown";
 
-  const result = await limiter.limit({ key: ip });
+  const result = await limiter.limit({
+    key: ip
+  });
 
-  return result.success;
+  return Boolean(result.success);
 }
 
 function getTarget(request) {
-  const url = new URL(request.url);
-  return url.searchParams.get("url");
+  const requestUrl = new URL(request.url);
+  const target = requestUrl.searchParams.get("url");
+
+  if (!target) {
+    throw new ValidationError(
+      "Missing URL parameter."
+    );
+  }
+
+  if (target.length > MAX_URL_LENGTH) {
+    throw new ValidationError(
+      "The supplied URL is too long."
+    );
+  }
+
+  return target;
 }
 
 export async function handleRequest(request, env) {
@@ -32,70 +55,50 @@ export async function handleRequest(request, env) {
   const pathname = url.pathname;
 
   if (request.method !== "GET") {
-    return json(
-      { error: "Only GET requests are supported." },
-      405
-    );
+    return methodNotAllowedResponse();
   }
 
-  if (pathname !== "/api" && pathname !== "/img") {
-    return json(
-      { error: "Endpoint not found." },
-      404
-    );
+  if (
+    pathname !== "/api" &&
+    pathname !== "/img"
+  ) {
+    return notFoundResponse();
   }
-
-  const target = getTarget(request);
-
-  if (!target) {
-    return json(
-      { error: "Missing URL parameter." },
-      400
-    );
-  }
-
-  const limiter =
-    pathname === "/api"
-      ? env.SCAN_LIMIT
-      : env.IMG_LIMIT;
 
   try {
-    const allowed = await applyRateLimit(limiter, request);
+    const target = getTarget(request);
+
+    const limiter =
+      pathname === "/api"
+        ? env.SCAN_LIMIT
+        : env.IMG_LIMIT;
+
+    const allowed = await applyRateLimit(
+      limiter,
+      request
+    );
 
     if (!allowed) {
-      return json(
-        {
-          error: "Too many requests. Please wait before trying again."
-        },
-        429
+      throw new LimitError(
+        "Too many requests. Please wait before trying again."
       );
     }
 
     if (pathname === "/api") {
       const result = await scanPage(target);
 
-      return json(result);
+      return jsonResponse(result);
     }
 
     if (pathname === "/img") {
       return await downloadImage(target);
     }
 
-    return json(
-      { error: "Unknown endpoint." },
-      404
-    );
+    return notFoundResponse();
 
   } catch (error) {
-    console.error("API error:", error);
+    console.error("Request failed:", error);
 
-    return json(
-      {
-        error: error instanceof Error
-          ? error.message
-          : "Something went wrong."
-      },
-      400
-    );
+    return errorResponse(error);
   }
 }
