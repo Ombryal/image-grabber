@@ -2,6 +2,10 @@ name = "image-grabber"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
 [[ratelimits]]
 name = "SCAN_LIMIT"
 namespace_id = "1001"
