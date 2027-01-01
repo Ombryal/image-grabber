@@ -84,6 +84,7 @@ function updateSelectionUI() {
   const selectedCount = state.selected.size;
 
   elements.selectedCount.textContent = selectedCount;
+
   elements.downloadSelectionCount.textContent =
     `${selectedCount} selected`;
 
@@ -96,16 +97,26 @@ function updateSelectionUI() {
       : "Download selected";
 }
 
+function updateVisibleCount() {
+  const count = elements.imageGrid.children.length;
+
+  elements.visibleCount.textContent = count;
+
+  elements.emptyResults.classList.toggle(
+    "hidden",
+    count !== 0
+  );
+}
+
 function getFilteredImages() {
   const format = elements.formatFilter.value;
   const search = elements.imageSearch.value.trim().toLowerCase();
+  const minimumWidth = Number(elements.minWidth.value);
 
   return state.images.filter(image => {
-    const extension = getExtension(image.url);
-
     if (
       format !== "all" &&
-      extension !== format
+      getExtension(image.url) !== format
     ) {
       return false;
     }
@@ -117,9 +128,7 @@ function getFilteredImages() {
       return false;
     }
 
-    // Browser image dimensions are populated after previews load.
-    const minimumWidth = Number(elements.minWidth.value);
-
+    // Unknown dimensions remain visible until loaded.
     if (
       minimumWidth > 0 &&
       image.width !== undefined &&
@@ -128,8 +137,6 @@ function getFilteredImages() {
       return false;
     }
 
-    // Unknown dimensions remain visible rather than being
-    // incorrectly discarded before their preview loads.
     return true;
   });
 }
@@ -137,6 +144,7 @@ function getFilteredImages() {
 function createImageCard(image) {
   const card = document.createElement("article");
   card.className = "image-card";
+  card.dataset.imageId = String(image.id);
 
   if (state.selected.has(image.id)) {
     card.classList.add("selected");
@@ -149,35 +157,14 @@ function createImageCard(image) {
 
   img.loading = "lazy";
   img.alt = getFilename(image.url);
-  img.src = `/img?url=${encodeURIComponent(image.url)}`;
 
-  img.addEventListener("load", () => {
-    image.width = img.naturalWidth;
-    image.height = img.naturalHeight;
-
-    // Re-render only if the current minimum-width filter
-    // might change whether this image should appear.
-    if (Number(elements.minWidth.value) > 0) {
-      renderImages();
-    }
-  }, { once: true });
-
-  img.addEventListener("error", () => {
-    img.remove();
-
-    const placeholder = document.createElement("span");
-    placeholder.className = "image-placeholder";
-    placeholder.textContent = "Preview unavailable";
-
-    preview.appendChild(placeholder);
-  }, { once: true });
-
-  preview.appendChild(img);
+  img.src =
+    `/img?preview=1&url=${encodeURIComponent(image.url)}`;
 
   const checkbox = document.createElement("span");
   checkbox.className = "image-checkbox";
 
-  preview.appendChild(checkbox);
+  preview.append(img, checkbox);
 
   const details = document.createElement("div");
   details.className = "image-details";
@@ -203,13 +190,43 @@ function createImageCard(image) {
 
   const sources = document.createElement("div");
   sources.className = "image-sources";
+
   sources.textContent = Array.isArray(image.sources)
     ? image.sources.join(", ")
     : "Image";
 
   details.append(name, meta, sources);
-
   card.append(preview, details);
+
+  img.addEventListener("load", () => {
+    image.width = img.naturalWidth;
+    image.height = img.naturalHeight;
+
+    dimensions.textContent =
+      `${image.width} × ${image.height}`;
+
+    const minimumWidth = Number(elements.minWidth.value);
+
+    if (
+      minimumWidth > 0 &&
+      image.width < minimumWidth
+    ) {
+      card.remove();
+
+      updateVisibleCount();
+    }
+
+  }, { once: true });
+
+  img.addEventListener("error", () => {
+    img.remove();
+
+    const placeholder = document.createElement("span");
+    placeholder.className = "image-placeholder";
+    placeholder.textContent = "Preview unavailable";
+
+    preview.appendChild(placeholder);
+  }, { once: true });
 
   card.addEventListener("click", () => {
     toggleSelection(image.id);
@@ -230,13 +247,8 @@ function renderImages() {
   }
 
   elements.totalCount.textContent = state.images.length;
-  elements.visibleCount.textContent = filtered.length;
 
-  elements.emptyResults.classList.toggle(
-    "hidden",
-    filtered.length !== 0
-  );
-
+  updateVisibleCount();
   updateSelectionUI();
 }
 
@@ -247,7 +259,18 @@ function toggleSelection(id) {
     state.selected.add(id);
   }
 
-  renderImages();
+  const card = elements.imageGrid.querySelector(
+    `[data-image-id="${CSS.escape(String(id))}"]`
+  );
+
+  if (card) {
+    card.classList.toggle(
+      "selected",
+      state.selected.has(id)
+    );
+  }
+
+  updateSelectionUI();
 }
 
 function selectAllShown() {
@@ -285,6 +308,7 @@ async function scanWebsite(event) {
     if (!["http:", "https:"].includes(parsed.protocol)) {
       throw new Error("Only HTTP and HTTPS URLs are supported.");
     }
+
   } catch (error) {
     showError(error.message || "Enter a valid website URL.");
     return;
@@ -298,7 +322,8 @@ async function scanWebsite(event) {
   renderImages();
 
   try {
-    const endpoint = `/api?url=${encodeURIComponent(target)}`;
+    const endpoint =
+      `/api?url=${encodeURIComponent(target)}`;
 
     const response = await fetch(endpoint, {
       method: "GET",
@@ -316,7 +341,9 @@ async function scanWebsite(event) {
     }
 
     if (!Array.isArray(data.images)) {
-      throw new Error("The server returned an invalid image list.");
+      throw new Error(
+        "The server returned an invalid image list."
+      );
     }
 
     state.images = data.images.map((image, index) => ({
@@ -345,6 +372,7 @@ async function scanWebsite(event) {
     showError(
       error.message || "An unexpected error occurred."
     );
+
   } finally {
     setScanning(false);
   }
@@ -359,11 +387,15 @@ async function downloadSelected() {
   }
 
   if (!window.fflate) {
-    showError("The ZIP library could not be loaded. Check your connection and refresh the page.");
+    showError(
+      "The ZIP library could not be loaded. Check your connection and refresh the page."
+    );
+
     return;
   }
 
   state.downloading = true;
+
   updateSelectionUI();
   clearError();
 
@@ -375,7 +407,11 @@ async function downloadSelected() {
     const files = {};
     const usedNames = new Set();
 
-    for (let index = 0; index < selectedImages.length; index++) {
+    for (
+      let index = 0;
+      index < selectedImages.length;
+      index++
+    ) {
       const image = selectedImages[index];
 
       const response = await fetch(
@@ -383,26 +419,34 @@ async function downloadSelected() {
       );
 
       if (!response.ok) {
-        console.warn("Skipping failed image:", image.url);
+        console.warn(
+          "Skipping failed image:",
+          image.url
+        );
+
         continue;
       }
 
       const buffer = await response.arrayBuffer();
 
       const extension = getExtension(image.url);
+
       const baseName = getFilename(image.url)
         .replace(/\.[^.]+$/, "")
         .replace(/[^\w.-]/g, "_")
         .slice(0, 100) || "image";
 
+      const safeExtension =
+        extension === "unknown" ? "jpg" : extension;
+
       let filename =
-        `${String(index + 1).padStart(4, "0")}_${baseName}.${extension === "unknown" ? "jpg" : extension}`;
+        `${String(index + 1).padStart(4, "0")}_${baseName}.${safeExtension}`;
 
       let suffix = 1;
 
       while (usedNames.has(filename)) {
         filename =
-          `${String(index + 1).padStart(4, "0")}_${baseName}_${suffix++}.${extension === "unknown" ? "jpg" : extension}`;
+          `${String(index + 1).padStart(4, "0")}_${baseName}_${suffix++}.${safeExtension}`;
       }
 
       usedNames.add(filename);
@@ -410,8 +454,12 @@ async function downloadSelected() {
       files[filename] = new Uint8Array(buffer);
     }
 
-    if (Object.keys(files).length === 0) {
-      throw new Error("None of the selected images could be downloaded.");
+    const fileCount = Object.keys(files).length;
+
+    if (fileCount === 0) {
+      throw new Error(
+        "None of the selected images could be downloaded."
+      );
     }
 
     const zipped = window.fflate.zipSync(files, {
@@ -426,6 +474,7 @@ async function downloadSelected() {
     const objectUrl = URL.createObjectURL(blob);
 
     const link = document.createElement("a");
+
     link.href = objectUrl;
     link.download = "image-grabber-download.zip";
 
@@ -437,9 +486,9 @@ async function downloadSelected() {
       URL.revokeObjectURL(objectUrl);
     }, 30000);
 
-    if (Object.keys(files).length < selectedImages.length) {
+    if (fileCount < selectedImages.length) {
       showError(
-        `Downloaded ${Object.keys(files).length} of ${selectedImages.length} selected images. Some images could not be retrieved.`
+        `Downloaded ${fileCount} of ${selectedImages.length} selected images. Some images could not be retrieved.`
       );
     }
 
@@ -447,6 +496,7 @@ async function downloadSelected() {
     showError(
       error.message || "Could not create the ZIP archive."
     );
+
   } finally {
     state.downloading = false;
     updateSelectionUI();
