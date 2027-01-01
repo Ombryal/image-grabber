@@ -116,9 +116,227 @@ async function get(target, referer) {
   throw new Error("Too many redirects.");
 }
 
+function decodeJsString(value) {
+  if (value.startsWith('"')) {
+    try {
+      return JSON.parse(value);
+    } catch {}
+  }
+
+  // Handles ordinary single-quoted JS strings.
+  return value.slice(1, -1)
+    .replace(/\\(['"\\])/g, "$1")
+    .replace(/\\n/g, "\n")
+    .replace(/\\r/g, "\r")
+    .replace(/\\t/g, "\t");
+}
+
+function evaluateNonceMath(expression) {
+  let expr = expression.trim();
+
+  // Safely handle the arithmetic expressions used in QQ's nonce.
+  expr = expr
+    .replace(/Math\.round\(([^()]+)\)/g, (_, n) =>
+      String(Math.round(evaluateNonceMath(n)))
+    )
+    .replace(/~~\s*([-+]?\d*\.?\d+)/g, (_, n) =>
+      String(Math.trunc(Number(n)))
+    );
+
+  if (!/^[\d\s.+\-*/%()]+$/.test(expr)) {
+    throw new Error("Unsupported QQ nonce expression.");
+  }
+
+  const tokens = expr.match(/\d*\.?\d+|[()+\-*/%]/g) || [];
+  let pos = 0;
+
+  function primary() {
+    const token = tokens[pos++];
+
+    if (token === "(") {
+      const value = addition();
+      if (tokens[pos++] !== ")") throw new Error("Invalid expression.");
+      return value;
+    }
+
+    if (token === "+" || token === "-") {
+      const value = primary();
+      return token === "-" ? -value : value;
+    }
+
+    if (!token || !/^\d*\.?\d+$/.test(token)) {
+      throw new Error("Invalid number in QQ nonce.");
+    }
+
+    return Number(token);
+  }
+
+  function multiplication() {
+    let value = primary();
+
+    while (["*", "/", "%"].includes(tokens[pos])) {
+      const operator = tokens[pos++];
+      const next = primary();
+
+      if (operator === "*") value *= next;
+      if (operator === "/") value /= next;
+      if (operator === "%") value %= next;
+    }
+
+    return value;
+  }
+
+  function addition() {
+    let value = multiplication();
+
+    while (tokens[pos] === "+" || tokens[pos] === "-") {
+      const operator = tokens[pos++];
+      const next = multiplication();
+      value = operator === "+" ? value + next : value - next;
+    }
+
+    return value;
+  }
+
+  const result = addition();
+
+  if (pos !== tokens.length || !Number.isFinite(result)) {
+    throw new Error("Invalid QQ nonce result.");
+  }
+
+  return result;
+}
+
+function extractTencentNonce(html) {
+  const match = html.match(
+    /window\s*(?:\[[^\]]+\]|\.\s*nonce)\s*=\s*([^;]+);/
+  );
+
+  if (!match) throw new Error("QQ nonce assignment not found.");
+
+  const rhs = match[1];
+  const tokenPattern =
+    /eval\(\s*(['"])(.*?)\1\s*\)|(['"])(?:\\.|[^\\])*?\3/g;
+
+  let nonce = "";
+
+  for (const token of rhs.matchAll(tokenPattern)) {
+    if (token[2] !== undefined) {
+      nonce += String(evaluateNonceMath(token[2]));
+    } else {
+      nonce += decodeJsString(token[0]);
+    }
+  }
+
+  if (!nonce || !/^[a-zA-Z0-9]+$/.test(nonce)) {
+    throw new Error("Could not construct a valid QQ nonce.");
+  }
+
+  return nonce;
+}
+
+function extractTencentImages(html) {
+  const dataMatch = html.match(
+    /\bvar\s+DATA\s*=\s*(['"])([\s\S]*?)\1\s*;/
+  );
+
+  if (!dataMatch) {
+    throw new Error("QQ chapter DATA payload not found.");
+  }
+
+  const nonce = extractTencentNonce(html);
+  let payload = dataMatch[2];
+
+  // Each nonce token describes a section inserted into DATA.
+  const instructions = [...nonce.matchAll(/\d+[a-zA-Z]+/g)].map(m => {
+    const token = m[0];
+    return {
+      position: parseInt(token, 10) & 255,
+      length: token.replace(/\d+/g, "").length
+    };
+  });
+
+  if (!instructions.length) {
+    throw new Error("No QQ nonce instructions were found.");
+  }
+
+  // Remove inserted characters in reverse order.
+  for (let i = instructions.length - 1; i >= 0; i--) {
+    const { position, length } = instructions[i];
+
+    if (position + length > payload.length) {
+      throw new Error("QQ payload contains an invalid nonce position.");
+    }
+
+    payload =
+      payload.slice(0, position) +
+      payload.slice(position + length);
+  }
+
+  payload = payload
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .replace(/\s/g, "");
+
+  payload += "=".repeat((4 - payload.length % 4) % 4);
+
+  let decoded;
+
+  try {
+    const binary = atob(payload);
+    const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+    const json = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    decoded = JSON.parse(json);
+  } catch {
+    throw new Error("Could not decode the QQ chapter payload.");
+  }
+
+  if (decoded.chapter?.canRead === false) {
+    return {
+      images: [],
+      log: ["QQ Comics: this chapter is not available for web reading."]
+    };
+  }
+
+  if (!Array.isArray(decoded.picture)) {
+    throw new Error("QQ chapter picture list was not found.");
+  }
+
+  const images = decoded.picture
+    .filter(p =>
+      p &&
+      typeof p.url === "string" &&
+      /^https?:\/\//i.test(p.url)
+    )
+    .map(p => ({ url: p.url }));
+
+  if (!images.length) {
+    throw new Error("QQ returned no readable chapter images.");
+  }
+
+  return {
+    images,
+    log: [
+      "QQ Comics chapter extractor",
+      "Chapter: " + (decoded.chapter?.cid ?? "unknown"),
+      "Images extracted: " + images.length,
+      "Nonce instructions: " + instructions.length
+    ]
+  };
+}
+
 async function grab(target) {
   const started = Date.now();
-  const { res, url } = await get(target);
+
+  const requested = new URL(target);
+
+  // QQ mobile chapter pages expose the readable chapter payload
+  // through their plain page mode.
+  if (requested.hostname === "m.ac.qq.com") {
+    requested.searchParams.set("style", "plain");
+  }
+
+  const { res, url } = await get(requested.href);
   const type = res.headers.get("content-type") || "";
   if (type.startsWith("image/")) return { images: [{ url: url.href }], log: ["Direct image link"] };
   if (!type.includes("text/html")) throw new Error("That link is not a web page or image.");
@@ -168,6 +386,19 @@ async function grab(target) {
       if (t.lastInTextNode) text += " ";
     } })
     .transform(res).arrayBuffer();
+
+  // QQ Comics chapter extraction
+  if (url.hostname === "m.ac.qq.com") {
+    const result = extractTencentImages(text);
+
+    log.push(...result.log);
+    log.push("Time: " + (Date.now() - started) + " ms");
+
+    return {
+      images: result.images,
+      log
+    };
+  }
 
   css(text, "style block");
   for (const m of text.replaceAll("\\/", "/").matchAll(/https?:\/\/[^\s"'<>\\()]+?\.(?:jpe?g|png|gif|webp|avif|svg)(?:\?[^\s"'<>\\()]*)?(?=["'\s\\)]|$)/gi))
